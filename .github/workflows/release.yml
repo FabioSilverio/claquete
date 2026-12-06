@@ -19,9 +19,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -37,7 +37,21 @@ jobs:
           npx tsc --noEmit -p .
           npx vite build
 
-      - name: Package and publish
-        run: npx electron-builder --win nsis --publish always
+      - name: Package
+        run: npx electron-builder --win nsis --publish never
+
+      # One release, all files at once (installer + blockmap + latest.yml that the updater reads).
+      - name: Publish release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: ${{ github.event.head_commit.message }}
+          VER: 1.0.${{ github.run_number }}
+        run: >-
+          gh release create "v$VER"
+          "release/Claquete-Setup-$VER.exe"
+          "release/Claquete-Setup-$VER.exe.blockmap"
+          release/latest.yml
+          --title "Claquete $VER"
+          --notes "${NOTES:-Nova versão}"
+          --target "$GITHUB_SHA"
