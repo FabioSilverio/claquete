@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => ({
           globIgnores: ["**/worker-*.js", "**/lib-*.js"],
           runtimeCaching: [{ urlPattern: /assets\/(worker|lib)-.*\.js$/, handler: "CacheFirst", options: { cacheName: "ai-runtime" } }],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          navigateFallbackDenylist: [/^\/api\//, /privacidade/],
         },
         manifest: {
           name: "Claquete",

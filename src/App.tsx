@@ -186,8 +186,10 @@ export default function App() {
     mq.addEventListener("change", f);
     if (drive.get().status === "on") void syncAll();
     if (clientId() && !bridge?.isElectron) void loadGIS().catch(() => {});
-    const every = setInterval(() => drive.get().status === "on" && syncAll(), 120_000);
-    const onHide = () => document.visibilityState === "hidden" && flush();
+    // "error" = network hiccup with a saved session: keep retrying quietly
+    const resync = () => ["on", "error"].includes(drive.get().status) && void syncAll();
+    const every = setInterval(resync, 120_000);
+    const onHide = () => (document.visibilityState === "hidden" ? flush() : resync());
     document.addEventListener("visibilitychange", onHide);
     return () => {
       mq.removeEventListener("change", f);

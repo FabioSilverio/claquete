@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacidade · Claquete</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #faf8f4; --fg: #1c1a17; --mute: #6b655c; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #141210; --fg: #efeae2; --mute: #a39c91; } }
+      body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, sans-serif; }
+      main { max-width: 640px; margin: 0 auto; padding: 56px 20px 80px; }
+      h1 { font-size: 32px; line-height: 1.15; margin: 0 0 8px; }
+      h2 { font-size: 19px; margin: 32px 0 6px; }
+      p, li { color: var(--fg); }
+      small { color: var(--mute); }
+      a { color: #e8704f; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Política de privacidade</h1>
+      <small>Claquete · atualizada em 6 de dezembro de 2026</small>
+
+      <h2>O que fica no seu aparelho</h2>
+      <p>Seus roteiros e textos ficam salvos no navegador ou no app do Windows. A IA de sugestões roda no próprio aparelho (ou no Ollama do seu PC); o texto não é enviado a nenhum servidor de IA.</p>
+
+      <h2>Google Drive</h2>
+      <p>Se você conectar o Google Drive, o Claquete pede só a permissão <code>drive.file</code>: ele vê e altera apenas os arquivos que ele mesmo criou, na pasta “Claquete”. Ele não lê o resto do seu Drive.</p>
+      <p>Para não pedir login a cada hora, o servidor do Claquete troca o código de login do Google por um token de renovação, cifra esse token e devolve ao seu aparelho. O servidor não guarda tokens, e o conteúdo dos documentos vai direto do seu aparelho para o Google, sem passar pelo servidor do Claquete.</p>
+      <p>Você pode desconectar a qualquer momento no app (isso revoga o acesso) ou em <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+
+      <h2>O que não fazemos</h2>
+      <ul>
+        <li>Não vendemos nem compartilhamos dados.</li>
+        <li>Não usamos os dados do Google para anúncios nem para treinar modelos de IA.</li>
+        <li>Não há contas, rastreadores nem analytics.</li>
+      </ul>
+      <p>O uso de dados recebidos das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de dados do usuário dos serviços de API do Google</a>, incluindo os requisitos de uso limitado.</p>
+
+      <h2>Contato</h2>
+      <p><a href="https://github.com/FabioSilverio/claquete/issues">github.com/FabioSilverio/claquete</a></p>
+    </main>
+  </body>
+</html>

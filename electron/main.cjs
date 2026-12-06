@@ -81,7 +81,7 @@ app.whenReady().then(() => {
   });
 
   // Google sign-in through the system browser (Google refuses embedded webviews).
-  // Implicit flow to http://localhost:47833/cb; the page hands the token back to this server.
+  // Code flow to http://localhost:47833/cb; the renderer exchanges the code through api/google.js.
   ipcMain.handle("google-auth", (_e, clientId, scope) => googleAuth(clientId, scope));
 
   ipcMain.handle("install-update", () => {
@@ -129,26 +129,28 @@ function googleAuth(clientId, scope) {
     };
     authServer = http.createServer((req, res) => {
       const u = new URL(req.url, redirect);
-      if (u.pathname === "/cb") {
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(`<!doctype html><meta charset="utf-8"><title>Claquete</title><body style="font:16px system-ui;display:grid;place-items:center;height:90vh;background:#141210;color:#efeae2">
-<p id="m">Conectando…</p><script>
-const p=new URLSearchParams(location.hash.slice(1));
-fetch('/token?'+p.toString()).then(()=>{document.getElementById('m').textContent=p.get('access_token')?'Pronto! Pode voltar para o Claquete.':'Login cancelado.';setTimeout(()=>window.close(),900)});
-</script>`);
-      } else if (u.pathname === "/token") {
-        res.end("ok");
-        const p = u.searchParams;
-        if (p.get("state") !== state || !p.get("access_token")) return done(null);
-        done({ access_token: p.get("access_token"), expires_in: Number(p.get("expires_in")) || 3600 });
-      } else {
-        res.writeHead(404).end();
-      }
+      if (u.pathname !== "/cb") return res.writeHead(404).end();
+      const code = u.searchParams.get("code");
+      const ok = code && u.searchParams.get("state") === state;
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><meta charset="utf-8"><title>Claquete</title><body style="font:16px system-ui;display:grid;place-items:center;height:90vh;background:#141210;color:#efeae2">
+<p>${ok ? "Pronto! Pode voltar para o Claquete." : "Login cancelado."}</p><script>setTimeout(()=>window.close(),900)</script>`);
+      done(ok ? { code, redirect_uri: redirect } : null);
     });
     authServer.on("error", () => resolve(null));
     authServer.listen(PORT, "127.0.0.1", () => {
       const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-      auth.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: "token", scope, state, include_granted_scopes: "true" }).toString();
+      // Code flow with offline access: the app trades the code for a long-lived session (see api/google.js).
+      auth.search = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirect,
+        response_type: "code",
+        access_type: "offline",
+        prompt: "consent",
+        scope,
+        state,
+        include_granted_scopes: "true",
+      }).toString();
       shell.openExternal(auth.toString());
     });
     setTimeout(() => done(null), 5 * 60 * 1000);

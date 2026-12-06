@@ -9,14 +9,28 @@ const SCOPE = "https://www.googleapis.com/auth/drive.file";
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 
-type Bridge = { googleAuth?: (clientId: string, scope: string) => Promise<{ access_token: string; expires_in: number } | null> };
+type Bridge = { googleAuth?: (clientId: string, scope: string) => Promise<{ code: string; redirect_uri: string } | null> };
 const bridge = (window as unknown as { claquete?: Bridge }).claquete;
 
 export const clientId = () => (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || ls.get("claquete:gclient") || "";
 
+/** Token service (api/google.js). The site calls itself; the Windows app and dev builds call the deployed site. */
+const AUTH_API = (location.protocol === "https:" ? "" : "https://claquete-gamma.vercel.app") + "/api/google";
+const RT_KEY = "claquete:grt"; // sealed refresh token: keeps the session alive across hours and app restarts
+const TOKEN_KEY = "claquete:gtoken";
+
+let token: { value: string; exp: number } | null = null;
+try {
+  const t = JSON.parse(ls.get(TOKEN_KEY) || "null");
+  if (t && t.exp > Date.now() + 60_000) token = t;
+} catch {
+  /* no session */
+}
+const hasSession = () => !!token || !!ls.get(RT_KEY);
+
 export type DriveStatus = "off" | "connecting" | "on" | "syncing" | "expired" | "error";
 export const drive = createStore({
-  status: (ls.get("claquete:drive") ? "expired" : "off") as DriveStatus,
+  status: (ls.get("claquete:drive") ? (hasSession() ? "on" : "expired") : "off") as DriveStatus,
   user: ls.get("claquete:drive-user") || "",
   error: "",
   lastSync: 0,
@@ -24,15 +38,6 @@ export const drive = createStore({
   remoteRev: 0,
   remoteIds: [] as string[],
 });
-
-let token: { value: string; exp: number } | null = null;
-try {
-  const t = JSON.parse(sessionStorage.getItem("claquete:gtoken") || "null");
-  if (t && t.exp > Date.now() + 60_000) token = t;
-} catch {
-  /* no session */
-}
-if (token) drive.set({ status: "on" });
 
 /* ---------------------------------- auth ---------------------------------- */
 
@@ -50,56 +55,112 @@ export function loadGIS() {
 }
 
 type GIS = {
-  accounts: { oauth2: { initTokenClient: (o: object) => { requestAccessToken: (o?: object) => void }; revoke: (t: string, cb: () => void) => void } };
+  accounts: { oauth2: { initCodeClient: (o: object) => { requestCode: () => void }; revoke: (t: string, cb: () => void) => void } };
 };
+
+class AuthError extends Error {
+  /** true when Google refused the saved session (revoked or expired), false for network trouble */
+  constructor(msg: string, readonly revoked: boolean) {
+    super(msg);
+  }
+}
+
+async function authCall(body: object): Promise<{ access_token: string; expires_in: number; rt?: string | null }> {
+  let r: Response;
+  try {
+    r = await fetch(AUTH_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new AuthError("Sem conexão com o Google.", false);
+  }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new AuthError("Sessão do Google expirou.", true);
+  if (!r.ok || !j.access_token) throw new AuthError("O Google não respondeu. Tento de novo em instantes.", false);
+  return j;
+}
+
+function keep(got: { access_token: string; expires_in: number }) {
+  token = { value: got.access_token, exp: Date.now() + (Number(got.expires_in) || 3600) * 1000 };
+  ls.set(TOKEN_KEY, JSON.stringify(token));
+  return token.value;
+}
+
+let refreshing: Promise<string> | null = null;
+/** Silent renewal with the saved refresh token. No popup, works from timers and on app start. */
+function refresh(rt: string) {
+  refreshing ??= authCall({ action: "refresh", rt })
+    .then(keep)
+    .catch((e) => {
+      if (e instanceof AuthError && e.revoked) ls.del(RT_KEY);
+      throw e;
+    })
+    .finally(() => (refreshing = null));
+  return refreshing;
+}
+
+/** Interactive sign-in: Google gives a one-time code, the token service turns it into a lasting session. */
+async function signIn(id: string): Promise<string> {
+  let code: { code: string; redirect_uri: string } | null;
+  if (bridge?.googleAuth) {
+    code = await bridge.googleAuth(id, SCOPE);
+  } else {
+    // Safari only allows the popup inside the tap: the script is preloaded at startup, so this await is instant.
+    await loadGIS();
+    const google = (window as unknown as { google: GIS }).google;
+    code = await new Promise((resolve, reject) => {
+      google.accounts.oauth2
+        .initCodeClient({
+          client_id: id,
+          scope: SCOPE,
+          ux_mode: "popup",
+          access_type: "offline",
+          prompt: "consent", // without it Google skips the refresh token after the first grant
+          callback: (r: { code?: string; error?: string }) => (r.code ? resolve({ code: r.code, redirect_uri: "postmessage" }) : reject(new Error(r.error || "Login cancelado."))),
+          error_callback: (e: { type?: string }) => reject(new Error(e?.type === "popup_closed" ? "Login cancelado." : "Não deu pra abrir o login do Google.")),
+        })
+        .requestCode();
+    });
+  }
+  if (!code) throw new Error("Login cancelado.");
+  const got = await authCall({ action: "exchange", ...code });
+  if (got.rt) ls.set(RT_KEY, got.rt);
+  return keep(got);
+}
 
 async function getToken(interactive: boolean): Promise<string> {
   if (token && token.exp > Date.now() + 60_000) return token.value;
   const id = clientId();
   if (!id) throw new Error("Falta configurar o Client ID do Google.");
+  const rt = ls.get(RT_KEY);
+  if (rt) {
+    try {
+      return await refresh(rt);
+    } catch (e) {
+      if (!interactive || !(e instanceof AuthError && e.revoked)) throw e;
+    }
+  }
   if (!interactive) {
     drive.set({ status: "expired" });
     throw new Error("Sessão do Google expirou.");
   }
-  let got: { access_token: string; expires_in: number } | null;
-  if (bridge?.googleAuth) {
-    got = await bridge.googleAuth(id, SCOPE);
-  } else {
-    // Safari only allows the popup inside the tap: the script is preloaded at startup, so this await is instant.
-    await loadGIS();
-    const google = (window as unknown as { google: GIS }).google;
-    got = await new Promise((resolve, reject) => {
-      const client = google.accounts.oauth2.initTokenClient({
-        client_id: id,
-        scope: SCOPE,
-        callback: (r: { access_token?: string; expires_in?: number; error?: string }) =>
-          r.access_token ? resolve({ access_token: r.access_token, expires_in: Number(r.expires_in) || 3600 }) : reject(new Error(r.error || "Login cancelado.")),
-        error_callback: (e: { type?: string }) => reject(new Error(e?.type === "popup_closed" ? "Login cancelado." : "Não deu pra abrir o login do Google.")),
-      });
-      client.requestAccessToken({ prompt: ls.get("claquete:drive") ? "" : "consent" });
-    });
-  }
-  if (!got) throw new Error("Login cancelado.");
-  token = { value: got.access_token, exp: Date.now() + got.expires_in * 1000 };
-  try {
-    sessionStorage.setItem("claquete:gtoken", JSON.stringify(token));
-  } catch {
-    /* private mode */
-  }
-  return token.value;
+  return signIn(id);
 }
 
-async function api(path: string, init: RequestInit = {}, base = API): Promise<Response> {
+async function api(path: string, init: RequestInit = {}, base = API, retry = true): Promise<Response> {
   const t = await getToken(false);
   const r = await fetch(base + path, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${t}` } });
   if (r.status === 401) {
     token = null;
+    ls.del(TOKEN_KEY);
+    if (retry && ls.get(RT_KEY)) return api(path, init, base, false); // renew once and try again
     drive.set({ status: "expired" });
     throw new Error("Sessão do Google expirou.");
   }
   if (!r.ok) throw new Error(`Drive respondeu ${r.status}`);
   return r;
 }
+
+/** Status after a failed call: a saved session means "try again later", not "sign in again". */
+const failStatus = (): DriveStatus => (hasSession() ? "error" : "expired");
 
 export async function connect() {
   drive.set({ status: "connecting", error: "" });
@@ -112,22 +173,15 @@ export async function connect() {
     drive.set({ status: "on", user });
     await syncAll();
   } catch (e) {
-    drive.set({ status: ls.get("claquete:drive") ? "expired" : "off", error: e instanceof Error ? e.message : String(e) });
+    drive.set({ status: ls.get("claquete:drive") ? failStatus() : "off", error: e instanceof Error ? e.message : String(e) });
   }
 }
 
 export function disconnect() {
-  const google = (window as unknown as { google?: GIS }).google;
-  if (token && google) google.accounts.oauth2.revoke(token.value, () => {});
+  const rt = ls.get(RT_KEY);
+  if (rt) void fetch(AUTH_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "revoke", rt }) }).catch(() => {});
   token = null;
-  ls.del("claquete:drive");
-  ls.del("claquete:drive-user");
-  ls.del("claquete:drive-folder");
-  try {
-    sessionStorage.removeItem("claquete:gtoken");
-  } catch {
-    /* ignore */
-  }
+  for (const k of ["claquete:drive", "claquete:drive-user", "claquete:drive-folder", RT_KEY, TOKEN_KEY]) ls.del(k);
   drive.set({ status: "off", user: "", error: "" });
 }
 
@@ -261,7 +315,7 @@ export async function syncAll() {
     drive.set({ status: "on", lastSync: Date.now(), ...(changedIds.length ? { remoteRev: drive.get().remoteRev + 1, remoteIds: changedIds } : {}) });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    drive.set({ status: token ? "error" : "expired", error: msg });
+    drive.set({ status: failStatus(), error: msg });
   }
 }
 
@@ -282,7 +336,7 @@ export function scheduleUpload(id: string) {
       }
       drive.set({ status: "on", lastSync: Date.now() });
     } catch (e) {
-      drive.set({ status: token ? "error" : "expired", error: e instanceof Error ? e.message : String(e) });
+      drive.set({ status: failStatus(), error: e instanceof Error ? e.message : String(e) });
     }
   }, 3500);
 }
