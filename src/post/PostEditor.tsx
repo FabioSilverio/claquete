@@ -61,6 +61,9 @@ const placeholder = new Plugin({
       const { $from, empty } = state.selection;
       const decos: Decoration[] = [];
       const doc = state.doc;
+      if ($from.depth >= 1) {
+        decos.push(Decoration.node($from.before(1), $from.after(1), { class: "is-active" }));
+      }
       if (doc.childCount === 1 && doc.firstChild!.isTextblock && !doc.firstChild!.content.size) {
         decos.push(Decoration.node(0, doc.firstChild!.nodeSize, { class: "ph", "data-ph": "Comece a escrever… digite / para inserir blocos" }));
       } else if (empty && $from.parent.isTextblock && !$from.parent.content.size && $from.parent.type !== s.nodes.code_block) {
@@ -104,10 +107,23 @@ function scheduleGhost(view: EditorView, getMeta: Props["getMeta"]) {
   }, 600);
 }
 
+function headingList(doc: PMNode) {
+  const out: { pos: number; level: number; text: string }[] = [];
+  doc.descendants((n, pos) => {
+    if (n.type === s.nodes.heading) {
+      const text = n.textContent.trim();
+      if (text) out.push({ pos, level: n.attrs.level as number, text });
+      return false;
+    }
+    return true;
+  });
+  return out;
+}
+
 function busPlugin(getMeta: Props["getMeta"], onChange: (d: PMNode) => void) {
   return new Plugin({
     view(view) {
-      const sync = () => {
+      const sync = (docChanged = false) => {
         const st = view.state;
         const sel = st.selection;
         let rect = null;
@@ -133,15 +149,18 @@ function busPlugin(getMeta: Props["getMeta"], onChange: (d: PMNode) => void) {
           /* ignore */
         }
         const marks = (["strong", "em", "underline", "strike", "code"] as const).filter((m) => markActive(st, s.marks[m]));
-        pst.set({ block: currentBlock(st), marks, rect, caret, link: linkAt(st), slash: getSlash(st), ghost: !!getAssist(st).ghost, focused: view.hasFocus() });
+        const headings = docChanged ? headingList(st.doc) : pst.get().headings;
+        let headingIndex = -1;
+        for (let i = 0; i < headings.length; i++) if (headings[i].pos <= sel.from) headingIndex = i;
+        pst.set({ block: currentBlock(st), marks, rect, caret, link: linkAt(st), slash: getSlash(st), ghost: !!getAssist(st).ghost, focused: view.hasFocus(), headings, headingIndex });
       };
-      sync();
+      sync(true);
       pst.set(postStats(view.state.doc));
       let statT = 0;
       let sraf = 0;
       const onScroll = () => {
         cancelAnimationFrame(sraf);
-        sraf = requestAnimationFrame(sync);
+        sraf = requestAnimationFrame(() => sync(false));
       };
       window.addEventListener("scroll", onScroll, { passive: true });
       return {
@@ -149,8 +168,9 @@ function busPlugin(getMeta: Props["getMeta"], onChange: (d: PMNode) => void) {
           window.removeEventListener("scroll", onScroll);
         },
         update(v, prev) {
-          sync();
-          if (v.state.doc !== prev.doc) {
+          const docChanged = v.state.doc !== prev.doc;
+          sync(docChanged);
+          if (docChanged) {
             onChange(v.state.doc);
             clearTimeout(statT);
             statT = window.setTimeout(() => pst.set(postStats(v.state.doc)), 250);

@@ -13,8 +13,8 @@ export default defineConfig(({ mode }) => ({
         includeAssets: ["icon.svg"],
         workbox: {
           globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
-          // the AI runtime (~12 MB) is cached on first use, not forced on every visitor
-          globIgnores: ["**/worker-*.js", "**/lib-*.js"],
+          // the AI runtime (~12 MB) and non-Latin font subsets are not forced on every visitor
+          globIgnores: ["**/worker-*.js", "**/lib-*.js", "**/*-cyrillic*.woff2", "**/*-greek*.woff2", "**/*-vietnamese*.woff2", "**/*-math*.woff2", "**/*-symbols*.woff2"],
           runtimeCaching: [{ urlPattern: /assets\/(worker|lib)-.*\.js$/, handler: "CacheFirst", options: { cacheName: "ai-runtime" } }],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /privacidade/],

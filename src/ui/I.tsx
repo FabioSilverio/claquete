@@ -59,6 +59,14 @@ import {
   ArrowLeft01Icon,
   Share08Icon,
   Search01Icon,
+  MinusSignIcon,
+  Maximize01Icon,
+  Minimize01Icon,
+  Undo02Icon,
+  Redo02Icon,
+  TextBoldIcon,
+  TextItalicIcon,
+  TextUnderlineIcon,
 } from "@hugeicons/core-free-icons";
 
 type P = { size?: number; className?: string };
@@ -122,3 +130,11 @@ export const Logout = make(Logout01Icon);
 export const Back = make(ArrowLeft01Icon);
 export const Share = make(Share08Icon);
 export const Search = make(Search01Icon);
+export const Minus = make(MinusSignIcon);
+export const Maximize = make(Maximize01Icon);
+export const Minimize = make(Minimize01Icon);
+export const Undo = make(Undo02Icon);
+export const Redo = make(Redo02Icon);
+export const BoldIcon = make(TextBoldIcon);
+export const ItalicIcon = make(TextItalicIcon);
+export const UnderlineIcon = make(TextUnderlineIcon);

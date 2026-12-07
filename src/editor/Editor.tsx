@@ -72,7 +72,11 @@ function busPlugin(getTitle: () => string, onChange: (d: PMNode) => void) {
         let sceneIndex = -1;
         const scenes = docChanged ? sceneList(st.doc) : ed.get().scenes;
         for (let i = 0; i < scenes.length; i++) if (scenes[i].pos <= $from.pos) sceneIndex = i;
-        ed.set({ el: $from.parent.attrs.t as El, ac: a.ac, ghost: !!a.ghost, caret, scenes, sceneIndex, focused: view.hasFocus() });
+        const activeMarks = st.storedMarks || $from.marks();
+        const marks = (["strong", "em", "underline"] as const).filter((m) =>
+          st.selection.empty ? !!schema.marks[m].isInSet(activeMarks) : st.doc.rangeHasMark(st.selection.from, st.selection.to, schema.marks[m]),
+        );
+        ed.set({ el: $from.parent.attrs.t as El, marks, ac: a.ac, ghost: !!a.ghost, caret, scenes, sceneIndex, focused: view.hasFocus() });
         if (docChanged) {
           clearTimeout(statTimer);
           statTimer = window.setTimeout(() => ed.set(stats(view.state.doc)), 250);

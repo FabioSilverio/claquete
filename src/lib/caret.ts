@@ -1,11 +1,12 @@
 import type { EditorView } from "prosemirror-view";
+import { prefs } from "./prefs";
 
 let raf = 0;
 
 /**
- * Typewriter scrolling. Measures the part of the screen you can actually see
+ * Typewriter & comfort scrolling. Measures the part of the screen you can actually see
  * (visual viewport minus the top bar, the keyboard and the accessory bar) and
- * keeps the caret in its upper-middle, so what you type never hides behind the bar.
+ * keeps the caret comfortable — or locked to center when Typewriter mode is enabled.
  */
 export function keepCaret(view: EditorView, force = false) {
   if (!view.hasFocus()) return;
@@ -23,14 +24,21 @@ export function keepCaret(view: EditorView, force = false) {
     const css = getComputedStyle(document.documentElement);
     const bar = parseFloat(css.getPropertyValue("--bar-h")) || 0;
     const touch = matchMedia("(pointer: coarse)").matches;
+    const tw = !touch && prefs.get().typewriter;
     const visTop = top + (touch ? 56 : 70);
     const visBottom = top + h - bar - (touch ? 8 : 96); // desktop: room for the island
     const span = Math.max(80, visBottom - visTop);
-    const ideal = visTop + span * (touch ? 0.42 : 0.5);
+    const ideal = visTop + span * (touch ? 0.42 : tw ? 0.46 : 0.5);
     const low = visTop + span * (touch ? 0.66 : 0.82);
     let dy = 0;
-    if (c.bottom > low || (force && c.bottom > ideal + 40)) dy = c.bottom - ideal;
-    else if (c.top < visTop + 8) dy = c.top - (visTop + span * 0.3);
+    if (tw) {
+      const mid = (c.top + c.bottom) / 2;
+      if (Math.abs(mid - ideal) > 16) dy = mid - ideal;
+    } else if (c.bottom > low || (force && c.bottom > ideal + 40)) {
+      dy = c.bottom - ideal;
+    } else if (c.top < visTop + 8) {
+      dy = c.top - (visTop + span * 0.3);
+    }
     if (Math.abs(dy) < 2) return;
     // Instant on phones: iOS drops smooth scrolls that start while you type.
     window.scrollTo({ top: window.scrollY + dy, behavior: touch ? "auto" : "smooth" });

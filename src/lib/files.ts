@@ -24,12 +24,12 @@ export function download(name: string, content: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function exportFountain(doc: PMNode, title: string) {
-  download(`${slug(title)}.fountain`, toFountain(doc, title), "text/plain;charset=utf-8");
+export function exportFountain(doc: PMNode, title: string, author = "") {
+  download(`${slug(title)}.fountain`, toFountain(doc, title, author), "text/plain;charset=utf-8");
 }
 
-export function exportFDX(doc: PMNode, title: string) {
-  download(`${slug(title)}.fdx`, toFDX(doc, title), "application/xml");
+export function exportFDX(doc: PMNode, title: string, author = "") {
+  download(`${slug(title)}.fdx`, toFDX(doc, title, author), "application/xml");
 }
 
 export async function exportPDF(title: string) {

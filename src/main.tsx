@@ -5,11 +5,28 @@ import "@fontsource-variable/inter";
 import "@fontsource/courier-prime/400.css";
 import "@fontsource/courier-prime/700.css";
 import "@fontsource/courier-prime/400-italic.css";
+import "@fontsource/ibm-plex-mono/latin-400.css";
+import "@fontsource/ibm-plex-mono/latin-700.css";
+import "@fontsource/ibm-plex-mono/latin-400-italic.css";
+import "@fontsource/ibm-plex-mono/latin-ext-400.css";
+import "@fontsource/ibm-plex-mono/latin-ext-700.css";
+import "@fontsource/ibm-plex-mono/latin-ext-400-italic.css";
+import "@fontsource-variable/jetbrains-mono/wght.css";
+import "@fontsource-variable/jetbrains-mono/wght-italic.css";
 import "@fontsource-variable/newsreader/opsz.css";
 import "@fontsource-variable/newsreader/opsz-italic.css";
+import "@fontsource-variable/literata/opsz.css";
+import "@fontsource-variable/literata/opsz-italic.css";
+import "@fontsource-variable/lora/wght.css";
+import "@fontsource-variable/lora/wght-italic.css";
+import "@fontsource-variable/plus-jakarta-sans/wght.css";
+import "@fontsource-variable/plus-jakarta-sans/wght-italic.css";
 import "./styles.css";
 import App from "./App";
 import { update } from "./lib/update";
+import { applyPrefs } from "./lib/prefs";
+
+applyPrefs();
 
 // Offline + installable on the web; the Windows app ships its files already.
 if (/^https?:$/.test(location.protocol) && "serviceWorker" in navigator && !import.meta.env.DEV) {

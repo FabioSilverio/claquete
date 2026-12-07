@@ -75,9 +75,31 @@ export const assistPlugin = new Plugin<S>({
       const s = assistKey.getState(state)!;
       const decos: Decoration[] = [];
       const li = lineInfo(state);
-      if (li.node.type.name === "line" && li.node.content.size === 0 && li.empty) {
-        decos.push(Decoration.node(li.start - 1, li.end + 1, { class: "is-empty", "data-ph": EL_LABEL[li.t] }));
+      if (li.node.type.name === "line") {
+        const cls = li.node.content.size === 0 && li.empty ? "is-active is-empty" : "is-active";
+        const attrs: Record<string, string> = { class: cls, "data-label": EL_LABEL[li.t] };
+        if (li.node.content.size === 0 && li.empty) attrs["data-ph"] = EL_LABEL[li.t];
+        decos.push(Decoration.node(li.start - 1, li.end + 1, attrs));
       }
+      // Subtle screenplay page-break guides (~54 lines per industry page)
+      let lines = 0;
+      let curPage = 1;
+      let prev: El | null = null;
+      state.doc.forEach((n, offset) => {
+        const t = n.attrs.t as El;
+        const text = n.textContent;
+        const tight = (prev === "character" || prev === "paren" || prev === "dialogue") && (t === "paren" || t === "dialogue");
+        const w = t === "dialogue" ? 35 : t === "paren" ? 25 : t === "character" ? 38 : 60;
+        const add = (tight ? 0 : t === "scene" ? 2 : 1) + Math.max(1, Math.ceil(text.length / w));
+        const nextPage = Math.max(1, Math.ceil((lines + add) / 54));
+        if (lines > 0 && nextPage > curPage) {
+          curPage = nextPage;
+          const pg = curPage;
+          decos.push(Decoration.widget(offset, () => pageBreakDOM(pg), { side: -1, key: `pg-${pg}` }));
+        }
+        lines += add;
+        prev = t;
+      });
       if (s.ghost) {
         const g = s.ghost;
         decos.push(
@@ -103,6 +125,17 @@ export const assistPlugin = new Plugin<S>({
 
 function sameItems(a: AC, b: AC) {
   return a.items.length === b.items.length && a.items.every((x, i) => x.label === b.items[i].label);
+}
+
+function pageBreakDOM(page: number) {
+  const div = document.createElement("div");
+  div.className = "pg-break";
+  div.contentEditable = "false";
+  div.setAttribute("aria-hidden", "true");
+  const span = document.createElement("span");
+  span.textContent = `Pág. ${page} · ~${page} min`;
+  div.appendChild(span);
+  return div;
 }
 
 function ghostDOM(view: EditorView | null, text: string, fresh: boolean, ac = false) {

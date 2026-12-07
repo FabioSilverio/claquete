@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Sparkles } from "./I";
+import { toggleMark } from "prosemirror-commands";
+import { LinkIcon, Plus, Sparkles } from "./I";
 import { ed, viewRef } from "../editor/bus";
 import { setLineType } from "../editor/assist";
-import { EL_LABEL, ELEMENTS, type El } from "../editor/schema";
+import { EL_LABEL, ELEMENTS, schema as scriptSchema, type El } from "../editor/schema";
 import { ai } from "../ai/engine";
 import { useStore } from "../lib/store";
 import { blurSwap, morph, snappy } from "../lib/motion";
@@ -12,9 +13,10 @@ import Ticker from "./Ticker";
 import AIPanel from "./AIPanel";
 import type { Kind } from "../lib/docs";
 import { pst } from "../post/store";
-import { BLOCKS } from "../post/schema";
+import { BLOCKS, postSchema } from "../post/schema";
 import { setBlock } from "../post/commands";
 import { BLOCK_ICON } from "../post/SlashMenu";
+import { promptLink } from "../post/PostEditor";
 
 type Mode = "idle" | "elements" | "ai";
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -31,10 +33,13 @@ export function setType(t: El) {
 export default function Island({ title, kind, openAI, onTitle }: { title: string; kind: Kind; openAI?: number; onTitle?: (t: string) => void }) {
   const [mode, setMode] = useState<Mode>("idle");
   const el = useStore(ed, (s) => s.el);
+  const sMarks = useStore(ed, (s) => s.marks);
   const pages = useStore(ed, (s) => s.pages);
   const sWords = useStore(ed, (s) => s.words);
   const sThinking = useStore(ed, (s) => s.thinking);
   const block = useStore(pst, (s) => s.block);
+  const pMarks = useStore(pst, (s) => s.marks);
+  const link = useStore(pst, (s) => s.link);
   const pWords = useStore(pst, (s) => s.words);
   const minutes = useStore(pst, (s) => s.minutes);
   const pThinking = useStore(pst, (s) => s.thinking);
@@ -43,6 +48,7 @@ export default function Island({ title, kind, openAI, onTitle }: { title: string
   const ref = useRef<HTMLDivElement>(null);
   const post = kind === "post";
   const thinking = post ? pThinking : sThinking;
+  const marks = post ? pMarks : sMarks;
 
   useEffect(() => {
     if (openAI) setMode("ai");
@@ -61,6 +67,23 @@ export default function Island({ title, kind, openAI, onTitle }: { title: string
       window.removeEventListener("keydown", onKey);
     };
   }, [mode]);
+
+  const runMark = (m: "strong" | "em" | "underline") => {
+    const v = viewRef.current;
+    if (!v) return;
+    const type = post ? postSchema.marks[m] : scriptSchema.marks[m];
+    toggleMark(type)(v.state, v.dispatch);
+    v.focus();
+  };
+
+  const triggerSlash = () => {
+    const v = viewRef.current;
+    if (!v) return;
+    const { $from } = v.state.selection;
+    if ($from.parent.content.size) v.dispatch(v.state.tr.split($from.pos).insertText("/"));
+    else v.dispatch(v.state.tr.insertText("/"));
+    v.focus();
+  };
 
   const aiState = status === "ready" ? (thinking ? "thinking" : enabled ? "on" : "paused") : status === "downloading" || status === "loading" ? "loading" : "off";
   const curKey = post ? block : el;
@@ -94,18 +117,50 @@ export default function Island({ title, kind, openAI, onTitle }: { title: string
                   </motion.span>
                 </AnimatePresence>
               </button>
+
               <span className="isl-sep" />
+
+              <div className="isl-fmt">
+                {post && (
+                  <button className="isl-tool plus" onClick={triggerSlash} title="Inserir bloco (/)">
+                    <Plus size={15} />
+                  </button>
+                )}
+                <button className={`isl-tool b ${marks.includes("strong") ? "on" : ""}`} onClick={() => runMark("strong")} title={`Negrito (${MOD}+B)`}>
+                  B
+                </button>
+                <button className={`isl-tool i ${marks.includes("em") ? "on" : ""}`} onClick={() => runMark("em")} title={`Itálico (${MOD}+I)`}>
+                  I
+                </button>
+                <button className={`isl-tool u ${marks.includes("underline") ? "on" : ""}`} onClick={() => runMark("underline")} title={`Sublinhado (${MOD}+U)`}>
+                  U
+                </button>
+                {post && (
+                  <button
+                    className={`isl-tool ${link ? "on" : ""}`}
+                    onClick={() => viewRef.current && void promptLink(viewRef.current)}
+                    title={`Link (${MOD}+K)`}
+                  >
+                    <LinkIcon size={14} />
+                  </button>
+                )}
+              </div>
+
+              <span className="isl-sep" />
+
               {post ? (
                 <span className="isl-stat" title={`${minutes} min de leitura`}>
-                  <Ticker value={pWords} /> <span className="dim">palavras</span>
+                  <Ticker value={pWords} /> <span className="dim">palavras · {minutes}m</span>
                 </span>
               ) : (
-                <span className="isl-stat" title={`${sWords.toLocaleString("pt-BR")} palavras`}>
-                  <Ticker value={pages} /> <span className="dim">{pages === 1 ? "página" : "páginas"}</span>
+                <span className="isl-stat" title={`${sWords.toLocaleString("pt-BR")} palavras · ~${pages} min de tela`}>
+                  <Ticker value={pages} /> <span className="dim">{pages === 1 ? "pág." : "págs."} · ~{pages}m</span>
                 </span>
               )}
+
               <span className="isl-sep" />
-              <button className={`isl-ai ai-${aiState}`} onClick={() => setMode("ai")} title="IA local (Ctrl+J)">
+
+              <button className={`isl-ai ai-${aiState}`} onClick={() => setMode("ai")} title={`IA local (${MOD}+J)`}>
                 <Sparkles size={18} />
                 <span className="isl-ai-dot" />
               </button>

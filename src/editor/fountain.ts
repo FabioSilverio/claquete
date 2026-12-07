@@ -40,9 +40,13 @@ function inlineFountain(n: PMNode) {
   return s;
 }
 
-export function toFountain(doc: PMNode, title: string): string {
+export function toFountain(doc: PMNode, title: string, author = ""): string {
   const parts: string[] = [];
-  if (title) parts.push(`Title: ${title}\nCredit: Escrito por\n`);
+  if (title || author) {
+    const tp = [`Title: ${title || "Sem título"}`];
+    if (author.trim()) tp.push(`Credit: Escrito por`, `Author: ${author.trim()}`);
+    parts.push(tp.join("\n") + "\n");
+  }
   let prev: El | null = null;
   doc.forEach((n) => {
     const t = n.attrs.t as El;
@@ -134,7 +138,7 @@ const FDX_TYPE: Record<El, string> = {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export function toFDX(doc: PMNode, title: string): string {
+export function toFDX(doc: PMNode, title: string, author = ""): string {
   const paras: string[] = [];
   doc.forEach((n) => {
     const t = n.attrs.t as El;
@@ -143,6 +147,9 @@ export function toFDX(doc: PMNode, title: string): string {
     if (t !== "action" && t !== "dialogue" && t !== "paren") text = text.toUpperCase();
     paras.push(`    <Paragraph Type="${FDX_TYPE[t]}"><Text>${esc(text)}</Text></Paragraph>`);
   });
+  const credit = author.trim()
+    ? `\n      <Paragraph Alignment="Center" Type="Action"><Text>Escrito por ${esc(author.trim())}</Text></Paragraph>`
+    : "";
   return `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <FinalDraft DocumentType="Script" Template="No" Version="5">
   <Content>
@@ -150,7 +157,7 @@ ${paras.join("\n")}
   </Content>
   <TitlePage>
     <Content>
-      <Paragraph Alignment="Center" Type="Action"><Text>${esc(title.toUpperCase())}</Text></Paragraph>
+      <Paragraph Alignment="Center" Type="Action"><Text>${esc(title.toUpperCase())}</Text></Paragraph>${credit}
     </Content>
   </TitlePage>
 </FinalDraft>

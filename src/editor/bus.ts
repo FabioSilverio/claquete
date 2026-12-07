@@ -9,6 +9,7 @@ export type Scene = { pos: number; text: string; summary: string; index: number 
 
 export const ed = createStore({
   el: "action" as El,
+  marks: [] as string[],
   ac: null as AC | null,
   caret: null as Caret | null,
   ghost: false,

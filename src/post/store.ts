@@ -3,6 +3,7 @@ import type { Slash } from "./slash";
 import type { BlockId } from "./schema";
 
 export type Rect = { left: number; right: number; top: number; bottom: number };
+export type PostHeading = { pos: number; level: number; text: string };
 
 export const pst = createStore({
   block: "paragraph" as BlockId,
@@ -16,4 +17,6 @@ export const pst = createStore({
   thinking: false,
   words: 0,
   minutes: 1,
+  headings: [] as PostHeading[],
+  headingIndex: -1,
 });

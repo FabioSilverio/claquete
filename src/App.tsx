@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Back, Refresh, CloudDone, CloudOff, CloudUp, ListOrdered, Moon, PanelLeft, Share, Sun, SunMoon } from "./ui/I";
+import { Back, CloudDone, CloudOff, CloudUp, ListOrdered, Maximize, Minimize, Minus, Moon, PanelLeft, Plus, Refresh, Share, Sun, SunMoon, X } from "./ui/I";
 import Home from "./ui/Home";
 import { update } from "./lib/update";
 import { DOMParser as PMDOMParser, type Node as PMNode } from "prosemirror-model";
@@ -12,14 +12,16 @@ import { download, exportFDX, exportFountain, exportPDF, pickFile, bridge, slug 
 import { createStore, useStore } from "./lib/store";
 import { blurSwap, morph, snappy, useCompact, useKeyboardInset, useMedia, useTouch } from "./lib/motion";
 import { apply, getPref, switchTheme, type ThemePref } from "./lib/theme";
+import { patchPrefs, prefs, setZoom, stepZoom, ZOOM_MAX, ZOOM_MIN } from "./lib/prefs";
 import { init as initAI } from "./ai/engine";
 import { clientId, connect, drive, loadGIS, saveAsGoogleDoc, saveFile, scheduleUpload, syncAll, trashRemote } from "./lib/drive";
 import Island from "./ui/Island";
 import ACPopover from "./ui/ACPopover";
 import MobileBar from "./ui/MobileBar";
 import Sheet from "./ui/Sheet";
-import Scenes from "./ui/Scenes";
+import Scenes, { PostOutline } from "./ui/Scenes";
 import ExportMenu, { type ExportKind } from "./ui/DocsMenu";
+import AppearanceMenu from "./ui/AppearanceMenu";
 import AIPanel from "./ui/AIPanel";
 import AskDialog from "./ui/Ask";
 import { Logo } from "./ui/icons";
@@ -28,9 +30,11 @@ import Bubble from "./post/Bubble";
 import SlashMenu from "./post/SlashMenu";
 import { postSchema } from "./post/schema";
 import { postStats } from "./post/commands";
+import { pst } from "./post/store";
 import { copyRich, toHTML, toMarkdown } from "./post/export";
 
-type SheetKind = "scenes" | "export" | "ai" | null;
+type SheetKind = "scenes" | "export" | "ai" | "appearance" | null;
+type PopKind = "export" | "appearance" | null;
 type Meta = { title: string; subtitle: string; cover: string };
 
 const toasts = createStore({ msg: "", n: 0 });
@@ -58,7 +62,7 @@ function Toast() {
 
 function boot(): { id: string; data: DocData } {
   const id = currentId();
-  return { id, data: loadDoc(id) ?? { kind: "script", title: "Sem título", subtitle: "", cover: "", doc: linesToDoc([]) } };
+  return { id, data: loadDoc(id) ?? { kind: "script", title: "", subtitle: "", cover: "", doc: linesToDoc([]) } };
 }
 
 function UpdateChip({ beforeApply }: { beforeApply: () => void }) {
@@ -112,16 +116,19 @@ export default function App() {
   const [meta, setMetaState] = useState<Meta>({ title: cur.data.title, subtitle: cur.data.subtitle, cover: cur.data.cover });
   const [docs, setDocs] = useState(listDocs);
   const [pref, setPref] = useState<ThemePref>(getPref);
+  const p = useStore(prefs, (s) => s);
   const wide = useMedia("(min-width: 1180px)");
   const compact = useCompact();
   const touch = useTouch();
   const [rail, setRail] = useState(wide);
-  const [docsOpen, setDocsOpen] = useState(false);
+  const [pop, setPop] = useState<PopKind>(null);
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [aiPulse, setAiPulse] = useState(0);
   const saved = useStore(ed, (s) => s.saved);
+  const scriptPages = useStore(ed, (s) => s.pages);
   const kb = useKeyboardInset();
   const themeBtn = useRef<HTMLButtonElement>(null);
+  const authorRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<PMNode>(cur.data.doc);
   const metaRef = useRef(meta);
   metaRef.current = meta;
@@ -151,9 +158,9 @@ export default function App() {
   }, [flush]);
 
   const setMeta = useCallback(
-    (p: Partial<Meta>) => {
+    (patch: Partial<Meta>) => {
       setMetaState((m) => {
-        const next = { ...m, ...p };
+        const next = { ...m, ...patch };
         metaRef.current = next;
         return next;
       });
@@ -203,27 +210,35 @@ export default function App() {
   useEffect(() => {
     let prevStatus = drive.get().status;
     const off = drive.subscribe(() => {
-        const s = drive.get();
-        if (s.status === "expired" && (prevStatus === "on" || prevStatus === "syncing")) toast("Sessão do Google expirou. Toque na nuvem para reconectar");
-        prevStatus = s.status;
-        setDocs(listDocs());
-        if (s.remoteIds.includes(idRef.current) && s.remoteRev !== lastRev.current) {
-          lastRev.current = s.remoteRev;
-          const d = loadDoc(idRef.current);
-          if (d) load(idRef.current, d);
-          toast("Atualizado com a versão do Drive");
-        }
-      });
+      const s = drive.get();
+      if (s.status === "expired" && (prevStatus === "on" || prevStatus === "syncing")) toast("Sessão do Google expirou. Toque na nuvem para reconectar");
+      prevStatus = s.status;
+      setDocs(listDocs());
+      if (s.remoteIds.includes(idRef.current) && s.remoteRev !== lastRev.current) {
+        lastRev.current = s.remoteRev;
+        const d = loadDoc(idRef.current);
+        if (d) load(idRef.current, d);
+        toast("Atualizado com a versão do Drive");
+      }
+    });
     return () => void off();
   }, []);
   const lastRev = useRef(0);
 
-  useEffect(() => setRail(wide), [wide]);
+  useEffect(() => {
+    if (kindRef.current === "script") setRail(wide);
+  }, [wide]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (viewMode.current !== "editor") return;
       const mod = e.ctrlKey || e.metaKey;
-      if (!mod || viewMode.current !== "editor") return;
+      if (!mod) {
+        if (e.key === "Escape" && prefs.get().zen && !ed.get().ac && !ed.get().ghost && !pst.get().slash && !pst.get().ghost) {
+          patchPrefs({ zen: false });
+        }
+        return;
+      }
       const k = e.key.toLowerCase();
       if (k === "s") {
         e.preventDefault();
@@ -236,51 +251,91 @@ export default function App() {
         e.preventDefault();
         if (matchMedia("(max-width: 760px)").matches) setSheet("ai");
         else setAiPulse((n) => n + 1);
+      } else if (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd") {
+        e.preventDefault();
+        stepZoom(1);
+      } else if (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract") {
+        e.preventDefault();
+        stepZoom(-1);
+      } else if (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0") {
+        e.preventDefault();
+        setZoom(100);
+        toast("Zoom 100%");
+      } else if (e.key === "\\") {
+        e.preventDefault();
+        if (prefs.get().zen) patchPrefs({ zen: false });
+        setRail((r) => !r);
+      } else if (e.shiftKey && k === "f") {
+        e.preventDefault();
+        const next = !prefs.get().zen;
+        patchPrefs({ zen: next });
+        if (next) toast("Modo foco · Esc para sair");
       }
     };
+
+    let wheelAcc = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (viewMode.current !== "editor" || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      wheelAcc += e.deltaY;
+      if (Math.abs(wheelAcc) >= 24) {
+        const step = wheelAcc < 0 ? 5 : -5;
+        wheelAcc = 0;
+        setZoom(prefs.get().zoom + step);
+      }
+    };
+
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", onWheel);
+    };
   }, [flush]);
 
   function open(nid: string) {
     close();
     window.scrollTo({ top: 0 });
+    let nextKind = kind;
     if (nid !== cur.id) {
       flush();
       const d = loadDoc(nid);
       if (!d) return;
+      nextKind = d.kind;
       setCurrent(nid);
       load(nid, d);
     }
+    setRail(nextKind === "script" ? wide : false);
     setView("editor");
   }
   function goHome() {
     close();
+    if (prefs.get().zen) patchPrefs({ zen: false });
     flush();
     setDocs(listDocs());
     setView("home");
     window.scrollTo({ top: 0 });
   }
   function close() {
-    setDocsOpen(false);
+    setPop(null);
     setSheet(null);
   }
   function newDoc(k: Kind) {
-    const nid = createDoc(k, k === "post" ? "" : "Sem título");
+    const nid = createDoc(k, "");
     setDocs(listDocs());
     open(nid);
   }
   async function importDoc() {
     close();
-    const p = await pickFile();
-    if (!p) return;
+    const picked = await pickFile();
+    if (!picked) return;
     let nid: string;
-    if (p.kind === "script") nid = createDoc("script", p.title, p.lines);
+    if (picked.kind === "script") nid = createDoc("script", picked.title, picked.lines);
     else {
       const host = document.createElement("div");
-      host.innerHTML = p.html;
+      host.innerHTML = picked.html;
       const doc = PMDOMParser.fromSchema(postSchema).parse(host);
-      nid = adoptDoc({ kind: "post", title: p.title, subtitle: "", cover: "", doc }, {}, Date.now());
+      nid = adoptDoc({ kind: "post", title: picked.title, subtitle: "", cover: "", doc }, {}, Date.now());
     }
     setDocs(listDocs());
     open(nid);
@@ -291,8 +346,8 @@ export default function App() {
     const m = metaRef.current;
     close();
     try {
-      if (k === "fountain") exportFountain(d, m.title);
-      else if (k === "fdx") exportFDX(d, m.title);
+      if (k === "fountain") exportFountain(d, m.title, m.subtitle);
+      else if (k === "fdx") exportFDX(d, m.title, m.subtitle);
       else if (k === "pdf") setTimeout(() => exportPDF(m.title), 250);
       else if (k === "html") download(`${slug(m.title)}.html`, toHTML(d, m, { full: true }), "text/html;charset=utf-8");
       else if (k === "md") download(`${slug(m.title)}.md`, toMarkdown(d, m), "text/markdown;charset=utf-8");
@@ -303,7 +358,7 @@ export default function App() {
         toast("Google Doc criado na pasta Claquete");
         if (link) window.open(link, "_blank");
       } else if (k === "gfile") {
-        await saveFile(`${slug(m.title)}.fountain`, toFountain(d, m.title), "text/plain");
+        await saveFile(`${slug(m.title)}.fountain`, toFountain(d, m.title, m.subtitle), "text/plain");
         toast(".fountain salvo na pasta Claquete do Drive");
       }
     } catch (e) {
@@ -327,27 +382,51 @@ export default function App() {
   const exportMenu = <ExportMenu kind={kind} onExport={doExport} />;
   const post = kind === "post";
   const docKey = `${cur.id}:${rev}`;
-  const openExport = () => (compact ? setSheet("export") : setDocsOpen((o) => !o));
+  const openExport = () => (compact ? setSheet("export") : setPop((x) => (x === "export" ? null : "export")));
+  const openAppearance = () => (compact ? setSheet("appearance") : setPop((x) => (x === "appearance" ? null : "appearance")));
   const editing = view === "editor";
+  const showRail = editing && rail && !compact && !p.zen;
 
   return (
     <div
-      className={`app ${editing ? "" : "on-home"} ${post ? "is-post" : "is-script"} ${compact ? "compact" : ""} ${touch ? "touch" : ""} ${bridge?.isElectron ? "electron" : ""} ${editing && rail && !compact && !post ? "rail-open" : ""} ${kb > 80 ? "kb-open" : ""}`}
+      className={`app ${editing ? "" : "on-home"} ${post ? "is-post" : "is-script"} ${compact ? "compact" : ""} ${touch ? "touch" : ""} ${bridge?.isElectron ? "electron" : ""} ${showRail ? "rail-open" : ""} ${p.zen && editing ? "zen-on" : ""} ${kb > 80 ? "kb-open" : ""}`}
     >
       <header className="top">
         <div className="top-l">
           {editing ? (
             <>
-              <button className="icon-btn back" onClick={goHome} aria-label="Início" title="Início">
+              <button className="icon-btn back" onClick={goHome} aria-label="Início" title="Voltar ao início">
                 <Back size={20} />
               </button>
-              {!compact && !post && (
-                <button className="icon-btn" onClick={() => setRail((r) => !r)} aria-label="Cenas" title="Cenas">
+              {!compact && (
+                <button
+                  className={`icon-btn ${showRail ? "on" : ""}`}
+                  onClick={() => {
+                    if (p.zen) patchPrefs({ zen: false });
+                    setRail((r) => !r);
+                  }}
+                  aria-label={post ? "Sumário" : "Cenas"}
+                  title={post ? "Sumário (Ctrl+\\)" : "Cenas (Ctrl+\\)"}
+                >
                   <PanelLeft size={19} />
                 </button>
               )}
-              <div className="brand doc-name">
-                <span className="brand-t">{meta.title || (post ? "Texto sem título" : "Sem título")}</span>
+              <div className="doc-head-bar">
+                {!compact && <span className={`doc-kind-tag ${post ? "k-post" : "k-script"}`}>{post ? "Texto" : "Roteiro"}</span>}
+                <input
+                  className="top-title-in"
+                  value={meta.title}
+                  onChange={(e) => setMeta({ title: e.target.value })}
+                  placeholder={post ? "Texto sem título" : "Roteiro sem título"}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                      viewRef.current?.focus();
+                    }
+                  }}
+                  aria-label="Título do documento"
+                />
                 <AnimatePresence mode="popLayout" initial={false}>
                   <motion.span key={saved ? "s" : "u"} className={`save ${saved ? "ok" : ""}`} {...blurSwap} transition={snappy}>
                     {saved ? "Salvo" : "Salvando…"}
@@ -364,15 +443,68 @@ export default function App() {
         </div>
         <div className="top-r">
           <UpdateChip beforeApply={flush} />
+          {editing && !compact && (
+            <>
+              <div className="zoom-pill" role="group" aria-label="Zoom da página">
+                <button
+                  className="zp-btn"
+                  onClick={() => stepZoom(-1)}
+                  disabled={p.zoom <= ZOOM_MIN}
+                  title="Diminuir zoom (Ctrl −)"
+                  aria-label="Diminuir zoom"
+                >
+                  <Minus size={14} />
+                </button>
+                <button
+                  className={`zp-val ${p.zoom !== 100 ? "changed" : ""}`}
+                  onClick={() => (p.zoom !== 100 ? setZoom(100) : openAppearance())}
+                  title={p.zoom !== 100 ? "Voltar para 100% (Ctrl+0)" : "Zoom e aparência"}
+                >
+                  {p.zoom}%
+                </button>
+                <button
+                  className="zp-btn"
+                  onClick={() => stepZoom(1)}
+                  disabled={p.zoom >= ZOOM_MAX}
+                  title="Aumentar zoom (Ctrl +)"
+                  aria-label="Aumentar zoom"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+              <button
+                className={`aa-btn ${pop === "appearance" ? "on" : ""}`}
+                onClick={openAppearance}
+                aria-label="Fonte e layout"
+                title="Fonte, espaçamento e página"
+              >
+                <span>Aa</span>
+              </button>
+              <button
+                className={`icon-btn ${p.zen ? "on" : ""}`}
+                onClick={() => patchPrefs({ zen: !p.zen })}
+                aria-label="Modo foco"
+                title={p.zen ? "Sair do modo foco (Esc)" : "Modo foco (Ctrl+Shift+F)"}
+              >
+                {p.zen ? <Minimize size={18} /> : <Maximize size={18} />}
+              </button>
+              <span className="top-sep" />
+            </>
+          )}
+          {editing && compact && (
+            <>
+              <button className="aa-btn" onClick={openAppearance} aria-label="Fonte e tamanho" title="Fonte e tamanho">
+                <span>Aa</span>
+              </button>
+              <button className="icon-btn" onClick={() => setSheet("scenes")} aria-label={post ? "Sumário" : "Cenas"}>
+                <ListOrdered size={19} />
+              </button>
+            </>
+          )}
           <DriveBadge onClick={() => (drive.get().status === "expired" || drive.get().status === "error" ? void connect() : editing ? openExport() : undefined)} />
           {editing && (
-            <button className="icon-btn" onClick={openExport} aria-label="Exportar" title="Exportar e publicar">
+            <button className={`icon-btn ${pop === "export" ? "on" : ""}`} onClick={openExport} aria-label="Exportar" title="Exportar e publicar">
               <Share size={19} />
-            </button>
-          )}
-          {editing && compact && !post && (
-            <button className="icon-btn" onClick={() => setSheet("scenes")} aria-label="Cenas">
-              <ListOrdered size={19} />
             </button>
           )}
           <button ref={themeBtn} className="icon-btn" onClick={() => switchTheme(nextPref, themeBtn.current, setPref)} aria-label="Tema" title={pref === "system" ? "Tema do sistema" : pref === "dark" ? "Escuro" : "Claro"}>
@@ -386,25 +518,26 @@ export default function App() {
       </header>
 
       <AnimatePresence>
-        {docsOpen && !compact && (
+        {pop && !compact && (
           <>
-            <motion.div className="pop-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDocsOpen(false)} />
+            <motion.div className="pop-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setPop(null)} />
             <motion.div
-              className="pop docs-pop"
-              style={{ transformOrigin: "24px 0" }}
-              initial={{ opacity: 0, scale: 0.9, filter: "blur(8px)", y: -8 }}
+              key={pop}
+              className={`pop ${pop === "appearance" ? "aa-pop" : "docs-pop"}`}
+              style={{ transformOrigin: "calc(100% - 42px) 0" }}
+              initial={{ opacity: 0, scale: 0.92, filter: "blur(8px)", y: -8 }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)", y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, filter: "blur(6px)", y: -6 }}
+              exit={{ opacity: 0, scale: 0.95, filter: "blur(6px)", y: -6 }}
               transition={morph}
             >
-              {exportMenu}
+              {pop === "appearance" ? <AppearanceMenu kind={kind} /> : exportMenu}
             </motion.div>
           </>
         )}
       </AnimatePresence>
 
       <AnimatePresence initial={false}>
-        {editing && rail && !compact && !post && (
+        {showRail && (
           <motion.aside
             className="rail"
             initial={{ x: -24, opacity: 0, filter: "blur(8px)" }}
@@ -412,8 +545,13 @@ export default function App() {
             exit={{ x: -24, opacity: 0, filter: "blur(8px)" }}
             transition={morph}
           >
-            <div className="rail-h">Cenas</div>
-            <Scenes />
+            <div className="rail-head">
+              <div className="rail-h">{post ? "Sumário" : "Cenas"}</div>
+              <button className="icon-btn sm rail-close" onClick={() => setRail(false)} aria-label="Fechar painel" title="Fechar (Ctrl+\)">
+                <X size={14} />
+              </button>
+            </div>
+            {post ? <PostOutline /> : <Scenes />}
           </motion.aside>
         )}
       </AnimatePresence>
@@ -431,19 +569,41 @@ export default function App() {
                 <PostPage doc={cur.data.doc} docKey={docKey} meta={meta} setMeta={setMeta} getMeta={() => metaRef.current} onChange={onChange} />
               ) : (
                 <>
-                  <input
-                    className="title-in"
-                    value={meta.title}
-                    placeholder="TÍTULO DO ROTEIRO"
-                    onChange={(e) => setMeta({ title: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        viewRef.current?.focus();
-                      }
-                    }}
-                    aria-label="Título"
-                  />
+                  <header className="script-head">
+                    <div className="script-sheet-meta" aria-hidden="true">
+                      <span>ROTEIRO</span>
+                      <span>
+                        PÁG. {scriptPages} · ~{scriptPages} MIN
+                      </span>
+                    </div>
+                    <input
+                      className="title-in"
+                      value={meta.title}
+                      placeholder="TÍTULO DO ROTEIRO"
+                      onChange={(e) => setMeta({ title: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === "ArrowDown") {
+                          e.preventDefault();
+                          authorRef.current?.focus();
+                        }
+                      }}
+                      aria-label="Título"
+                    />
+                    <input
+                      ref={authorRef}
+                      className="author-in"
+                      value={meta.subtitle}
+                      placeholder="Escrito por…"
+                      onChange={(e) => setMeta({ subtitle: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === "ArrowDown") {
+                          e.preventDefault();
+                          viewRef.current?.focus();
+                        }
+                      }}
+                      aria-label="Autor ou crédito"
+                    />
+                  </header>
                   <Editor doc={cur.data.doc} docKey={docKey} getTitle={() => metaRef.current.title} onChange={onChange} />
                 </>
               )}
@@ -458,8 +618,11 @@ export default function App() {
       {editing && post && !touch && <Bubble />}
       {editing && post && !compact && <SlashMenu />}
 
-      <Sheet open={sheet === "scenes"} onClose={close} title="Cenas">
-        <Scenes onPick={close} />
+      <Sheet open={sheet === "scenes"} onClose={close} title={post ? "Sumário" : "Cenas"}>
+        {post ? <PostOutline onPick={close} /> : <Scenes onPick={close} />}
+      </Sheet>
+      <Sheet open={sheet === "appearance"} onClose={close} title="Aparência e fonte">
+        <AppearanceMenu kind={kind} compact />
       </Sheet>
       <Sheet open={sheet === "export"} onClose={close} title={post ? "Publicar" : "Exportar"}>
         {exportMenu}

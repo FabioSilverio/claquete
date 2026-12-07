@@ -1,4 +1,4 @@
-const { app, BrowserWindow, protocol, net, ipcMain, dialog, shell, nativeTheme } = require("electron");
+const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, nativeTheme } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -26,6 +26,7 @@ function createWindow() {
     backgroundColor: t.bg,
     titleBarStyle: "hidden",
     titleBarOverlay: { color: t.color, symbolColor: t.symbolColor, height: 58 },
+    autoHideMenuBar: true,
     icon: path.join(__dirname, "..", "build", "icon.png"),
     show: false,
     webPreferences: {
@@ -34,7 +35,13 @@ function createWindow() {
       spellcheck: true,
     },
   });
+  win.setMenuBarVisibility(false);
   win.webContents.session.setSpellCheckerLanguages(["pt-BR", "en-US"]);
+  // Keep Chromium UI zoom at 1x so Claquete's own zoom scales the page cleanly without distorting the titlebar overlay.
+  win.webContents.on("did-finish-load", () => {
+    win.webContents.setZoomFactor(1);
+    win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+  });
   win.once("ready-to-show", () => win.show());
   win.loadURL("app://claquete/index.html");
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -88,6 +95,28 @@ app.whenReady().then(() => {
     const { autoUpdater } = require("electron-updater");
     autoUpdater.quitAndInstall(true, true);
   });
+
+  // Minimal native menu without Chromium's whole-window zoom accelerators, so Ctrl +/-/0 zoom the writing page smoothly.
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "Editar",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
+      {
+        label: "Janela",
+        submenu: [{ role: "togglefullscreen" }, { role: "toggleDevTools" }, { role: "quit" }],
+      },
+    ]),
+  );
 
   createWindow();
   setupUpdates();
